@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B3D2E">
+<meta name="description" content="مُصحِّي التلاوة — برنامج محاكاة لقراءة القرآن وتصويب أخطاء التجويد بصوت القارئ محمود على البنا">
+<title>مُصحِّي التلاوة — محاكي تصويب تلاوة القرآن</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+
+<!-- ============ الشريط العلوي ============ -->
+<header class="topbar">
+  <button class="icon-btn" id="btnBack" title="رجوع" hidden>▶</button>
+  <div class="brand" id="brandHome">
+    <img src="icons/icon-192.png" alt="" class="brand-icon">
+    <div>
+      <h1>مُصحِّي التلاوة</h1>
+      <p class="tagline">اقرأ • صوّب أخطاءك • استمع لورديك</p>
+    </div>
+  </div>
+  <div class="topbar-actions">
+    <button class="icon-btn" id="btnLegend" title="مفتاح ألوان التجويد">🎨</button>
+    <button class="icon-btn" id="btnSettings" title="الإعدادات">⚙️</button>
+    <button class="icon-btn" id="btnInstall" title="تثبيت التطبيق" hidden>📥</button>
+  </div>
+</header>
+
+<!-- ============ الصفحة الرئيسية: قائمة السور ============ -->
+<main id="viewHome" class="view">
+  <div class="search-row">
+    <input type="search" id="surahSearch" placeholder="ابحث عن سورة…" autocomplete="off">
+    <button class="chip" id="btnDownloadAll" title="تحميل كل السور للاستخدام دون إنترنت">⬇️ أوفلاين</button>
+  </div>
+
+  <div class="search-row">
+    <input type="search" id="ayahSearch" placeholder="🔍 ابحث في آيات المصحف…" autocomplete="off">
+  </div>
+  <div id="ayahSearchResults" class="ayah-results" hidden></div>
+
+  <div class="quick-cards">
+    <button class="quick-card" data-open="1">
+      <span class="qc-icon">🏅</span>
+      <span class="qc-title">الجزء الثلاثون</span>
+      <span class="qc-sub">قصار السور للحفظ والتصويب</span>
+    </button>
+    <button class="quick-card" id="qcContinue">
+      <span class="qc-icon">📍</span>
+      <span class="qc-title">متابعة القراءة</span>
+      <span class="qc-sub" id="qcContinueSub">لم تقرأ شيئًا بعد</span>
+    </button>
+  </div>
+
+  <ul id="surahList" class="surah-list"></ul>
+
+  <footer class="app-footer">
+    <p class="credit">إعداد الراجي عفو ربه محمود مبارك</p>
+    <a class="credit-phone" href="tel:01027775348" dir="ltr">01027775348</a>
+    <p class="credit-note">بيانات النص: Tanzil.net • أحكام التجويد: cpfair/quran-tajweed • الصوت: محمود على البنا</p>
+  </footer>
+</main>
+
+<!-- ============ صفحة القراءة ============ -->
+<main id="viewReader" class="view" hidden>
+  <div class="reader-toolbar">
+    <div class="rt-title">
+      <h2 id="readerSurahName">—</h2>
+      <span id="readerSurahInfo" class="muted"></span>
+    </div>
+    <div class="rt-controls">
+      <button class="chip" id="btnFontMinus">أ−</button>
+      <button class="chip" id="btnFontPlus">أ+</button>
+      <button class="chip" id="btnPlaySurah">▶ تشغيل السورة</button>
+      <button class="chip chip-record" id="btnRecord">🎙️ تسجيل قراءتي</button>
+      <button class="chip chip-check" id="btnCheck">🎤 ابدأ التصويب</button>
+    </div>
+  </div>
+
+  <div id="bismillah" class="bismillah">بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ</div>
+
+  <div id="ayahContainer" class="ayah-container"></div>
+
+  <div class="reader-end-actions">
+    <button class="big-btn" id="btnCheckRange">🎤 تصويب من هنا لآخر السورة</button>
+    <button class="big-btn ghost" id="btnCheckOne">🎯 تصويب هذه الآية فقط</button>
+  </div>
+
+  <footer class="app-footer">
+    <p class="credit">إعداد الراجي عفو ربه محمود مبارك</p>
+    <a class="credit-phone" href="tel:01027775348" dir="ltr">01027775348</a>
+  </footer>
+</main>
+
+<!-- ============ شريط حالة التصويب العائم ============ -->
+<div id="checkBar" class="check-bar" hidden>
+  <div class="cb-status">
+    <span class="mic-dot" id="micDot"></span>
+    <span id="checkStatus">يستمع…</span>
+  </div>
+  <div class="cb-live" id="checkLive"></div>
+  <div class="cb-progress">
+    <div class="cb-progress-fill" id="checkProgress"></div>
+  </div>
+  <div class="cb-stats">
+    <span class="stat ok" id="statOk">✓ 0</span>
+    <span class="stat err" id="statErr">✗ 0</span>
+    <button class="chip chip-stop" id="btnStopCheck">⏹ إيقاف</button>
+  </div>
+</div>
+
+<!-- ============ بطاقة الخطأ ============ -->
+<div id="errorCard" class="error-card" hidden>
+  <div class="ec-head">
+    <span class="ec-icon">⚠️</span>
+    <strong id="ecTitle">أخطأت</strong>
+    <button class="ec-close" id="ecClose">✕</button>
+  </div>
+  <div class="ec-body">
+    <div class="ec-row"><span class="ec-label">الصواب:</span><span id="ecExpected" class="ec-expected"></span></div>
+    <div class="ec-row"><span class="ec-label">سمعتُك:</span><span id="ecHeard" class="ec-heard"></span></div>
+    <div class="ec-rules" id="ecRules"></div>
+  </div>
+</div>
+
+<!-- ============ نافذة عامة (مفتاح الألوان / الإعدادات / التقرير / الكلمة) ============ -->
+<div id="modal" class="modal" hidden>
+  <div class="modal-box">
+    <div class="modal-head">
+      <h3 id="modalTitle">—</h3>
+      <button class="ec-close" id="modalClose">✕</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+  </div>
+</div>
+
+<!-- ============ مشغّل صغير ============ -->
+<div id="playerBar" class="player-bar" hidden>
+  <button class="pb-btn" id="pbPlayPause">⏸</button>
+  <div class="pb-info">
+    <div id="pbTitle">—</div>
+    <div class="pb-progress"><div id="pbFill"></div></div>
+  </div>
+  <button class="pb-btn" id="pbStop">⏹</button>
+</div>
+
+<audio id="refAudio" preload="none"></audio>
+<audio id="myAudio" preload="none"></audio>
+
+<script src="js/tajweed.js"></script>
+<script src="js/check.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
