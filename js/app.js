@@ -121,8 +121,16 @@ async function openSurah(n, focusAyah = 1) {
   try {
     state.surah = await Tajweed.loadSurah(n);
   } catch (e) {
-    toast('تعذر تحميل السورة — تحتاج إنترنت أول مرة', true);
-    return;
+    // محاولة ثانية تلقائية بعد لحظة (لهبّات الشبكة المؤقتة)
+    try {
+      await new Promise(r => setTimeout(r, 900));
+      state.surah = await Tajweed.loadSurah(n);
+    } catch (e2) {
+      toast(navigator.onLine === false
+        ? 'لا يوجد اتصال بالإنترنت — اتصل ثم أعد المحاولة'
+        : 'تعذر الوصول إلى الموقع — تحقق من الإنترنت وحاول بعد قليل', true);
+      return;
+    }
   }
 
   $('bismillah').hidden = (n === 1 || n === 9);
@@ -416,7 +424,10 @@ function playNextInQueue() {
   state.playingAyah = n;
   highlightPlaying(n);
   $('pbTitle').textContent = `${state.surahMeta.short} — الآية ${arNum(n)} • ${state.settings.reciterName}`;
-  audio.play().catch(() => toast('تعذر تشغيل الصوت — تحقق من الإنترنت', true));
+  audio.play().catch(err => {
+    if (err && err.name === 'NotAllowedError') toast('اضغط زر التشغيل مرة أخرى للسماح بتشغيل الصوت', true);
+    else toast('تعذر تشغيل الصوت — تحقق من الإنترنت', true);
+  });
   saveProgress(state.surah.n, n);
 }
 

@@ -1,5 +1,5 @@
 /* sw.js — Service Worker: تخزين التطبيق للعمل دون إنترنت */
-const CACHE = 'muharri-v8';
+const CACHE = 'muharri-v9';
 
 const SHELL = [
   './',
@@ -45,8 +45,11 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(
       fetch(e.request)
         .then(res => {
-          const copy = res.clone();
-          caches.open(CACHE).then(c => c.put(e.request, copy)).catch(() => {});
+          // لا تُخزَّن إلا الاستجابات الناجحة (لا صفحات الخطأ404/500)
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE).then(c => c.put(e.request, copy)).catch(() => {});
+          }
           return res;
         })
         .catch(() => caches.match(e.request))
