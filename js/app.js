@@ -47,6 +47,17 @@ function arNum(n) {
   return String(n).replace(/\d/g, x => d[x]);
 }
 
+/* علامات الوقف والابتداء — المعنى المختصر للنقر والشرح الكامل في مفتاح الألوان */
+const WAQF = {
+  'ۖ': { name: 'صلى',  color: '#1E8A6C', toast: 'صلى — الأفضل الوصل',   desc: 'وقف جائز — والأفضل أن تواصل القراءة (الوصل أولى)' },
+  'ۗ': { name: 'قلى',  color: '#D97706', toast: 'قلى — الأفضل الوقف',    desc: 'وقف جائز — والأفضل أن توقف (الوقف أولى)' },
+  'ۘ': { name: 'م',    color: '#C62828', toast: 'م — وقف لازم',          desc: 'وقف لازم — يجب الوقوف هنا ولا يجوز الوصل بعدها' },
+  'ۙ': { name: 'لا',   color: '#7C3AED', toast: 'لا — لا وقف عليها',     desc: 'لا يجوز الوقف عليها — أكمل قراءتك حتى كلمة الوصل التالية' },
+  'ۚ': { name: 'ج',    color: '#2563EB', toast: 'ج — جائز الوقف والوصل', desc: 'جائز الوقف والوصل — وقف على كلمة الوصل التالية كما تيسر لك' },
+  'ۛ': { name: '∴',    color: '#DB2777', toast: '∴ — وقف أحدهما يلزم الآخر', desc: 'علامتان متقابلتان — وقف أحدهما يلزم الآخر، ولا يصح أحدهما دون الثاني' },
+  '۩': { name: 'سجود', color: '#0F766E', toast: 'سجود — آية سجود',      desc: 'آية سجود — يُستحب السجود عند قراءتها' },
+};
+
 function saveProgress(surahN, ayahN) {
   localStorage.setItem('lastPos', JSON.stringify({ s: surahN, a: ayahN, t: Date.now() }));
 }
@@ -141,9 +152,21 @@ function renderAyahs() {
     card.dataset.ayah = a.n;
 
     const words = Tajweed.buildWords(a.t, a.a);
-    const spans = words.map((w, i) =>
-      `<span class="word checkable" data-ayah="${a.n}" data-wi="${i}" data-start="${w.start}" data-end="${w.end}">${w.html}</span>`
-    ).join(' ');
+
+    // علامات الوقف والابتداء (a.p = [[رقم الكلمة, العلامة], ...]) — تُلحق بالكلمة السابقة لها
+    const marksByWord = {};
+    for (const [wi, mk] of (a.p || [])) (marksByWord[wi] = marksByWord[wi] || []).push(mk);
+
+    let spans = '';
+    words.forEach((w, i) => {
+      if (i) spans += ' ';
+      spans += `<span class="word checkable" data-ayah="${a.n}" data-wi="${i}" data-start="${w.start}" data-end="${w.end}">${w.html}</span>`;
+      for (const mk of (marksByWord[i] || [])) {
+        const info = WAQF[mk];
+        const label = info ? `علامة ${info.name} — ${info.desc}` : 'علامة وقف';
+        spans += `<span class="waqf-mark" data-mark="${mk}" role="button" tabindex="-1" title="${label}">${mk}</span>`;
+      }
+    });
 
     card.innerHTML = `
       <div class="ayah-text">${spans}</div>
@@ -173,6 +196,15 @@ function renderAyahs() {
 
   box.querySelectorAll('.word').forEach(sp => {
     sp.onclick = () => showWordRules(sp);
+  });
+
+  // النقر على علامة وقف → شرح مختصر لها
+  box.querySelectorAll('.waqf-mark').forEach(sp => {
+    sp.onclick = (e) => {
+      e.stopPropagation();
+      const info = WAQF[sp.dataset.mark];
+      toast(info ? info.toast : 'علامة وقف');
+    };
   });
 
   // النقر على رقم الآية في أسفل البطاقة → تفسيرها
@@ -366,6 +398,16 @@ function playAyah(surahN, queueRest = false) {
 
 function playSurah() { if (state.surah) playAyah(state.surah.ayahs[0].n, true); }
 
+/* تشغيل السورة السابقة/التالية من شريط المشغّل */
+async function playSurahByDelta(delta) {
+  if (!state.surah) return;
+  const target = state.surah.n + delta;
+  if (target < 1) { toast('هذه أول سورة في المصحف'); return; }
+  if (target > 114) { toast('هذه آخر سورة في المصحف'); return; }
+  await openSurah(target);                       // يوقف التشغيل الحالي ويفتح السورة الجديدة
+  if (state.surah && state.surah.n === target) playSurah();   // ثم يشغّلها كاملة
+}
+
 function playNextInQueue() {
   if (!state.playQueue.length) { hidePlayerBar(); return; }
   const n = state.playQueue.shift();
@@ -399,7 +441,12 @@ function stopPlayback() {
   hidePlayerBar();
 }
 
-function showPlayerBar() { $('playerBar').hidden = false; }
+function showPlayerBar() {
+  $('playerBar').hidden = false;
+  const n = state.surah ? state.surah.n : 1;
+  $('pbPrevSurah').disabled = n <= 1;
+  $('pbNextSurah').disabled = n >= 114;
+}
 function hidePlayerBar() { $('playerBar').hidden = true; }
 
 /* ================================================================
@@ -644,8 +691,19 @@ async function showLegend() {
         <div class="legend-desc">${r.desc}</div>
       </span>
     </div>`).join('') + `</div>
-    <p class="muted" style="margin-top:14px">اضغط على أي كلمة أثناء القراءة لعرض أحكامها.</p>`;
-  openModal('🎨 مفتاح ألوان التجويد', html);
+    <p class="muted" style="margin-top:14px">اضغط على أي كلمة أثناء القراءة لعرض أحكامها.</p>
+
+    <div class="legend-title">علامات الوقف والابتداء في المصحف</div>
+    <div class="legend-grid">` + Object.entries(WAQF).map(([ch, info]) => `
+    <div class="legend-item">
+      <span class="legend-swatch waqf-swatch" style="color:${info.color}">${ch}</span>
+      <span>
+        <span class="legend-name" style="color:${info.color}">${info.name}</span>
+        <div class="legend-desc">${info.desc}</div>
+      </span>
+    </div>`).join('') + `</div>
+    <p class="muted" style="margin-top:12px">اضغط على أي علامة أثناء القراءة لعرض معناها باختصار.</p>`;
+  openModal('🎨 مفتاح الألوان وعلامات الوقف', html);
 }
 
 function showSettings() {
@@ -811,6 +869,8 @@ function wireEvents() {
     else { a.pause(); $('pbPlayPause').textContent = '▶'; }
   };
   $('pbStop').onclick = stopPlayback;
+  $('pbPrevSurah').onclick = () => playSurahByDelta(-1);
+  $('pbNextSurah').onclick = () => playSurahByDelta(1);
 
   const refAudio = $('refAudio');
   refAudio.ontimeupdate = () => {

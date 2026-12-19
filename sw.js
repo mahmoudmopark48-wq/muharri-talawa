@@ -1,5 +1,5 @@
 /* sw.js — Service Worker: تخزين التطبيق للعمل دون إنترنت */
-const CACHE = 'muharri-v7';
+const CACHE = 'muharri-v8';
 
 const SHELL = [
   './',
