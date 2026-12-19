@@ -27,10 +27,13 @@ self.addEventListener('install', (e) => {
   );
 });
 
+/* كاشات دائمة: بيانات التنزيل وصوت القارئ — لا تُحذف مع تحديثات البرنامج */
+const KEEP = ['quran-data-v1', 'quran-audio-v1'];
+
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k !== CACHE && !KEEP.includes(k)).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -39,9 +42,12 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
 
-  // بيانات السور + التفسير + فهرس البحث + صوت القارئ: الأولوية للشبكة مع رجوع للتخزين
-  if (url.pathname.includes('/data/surah/') || url.pathname.includes('/data/tafsir/') ||
-      url.pathname.includes('/data/search.json') || url.hostname.endsWith('everyayah.com')) {
+  const isAudio = url.hostname.endsWith('everyayah.com');
+  const isData = url.pathname.includes('/data/surah/') || url.pathname.includes('/data/tafsir/') ||
+                 url.pathname.includes('/data/search.json');
+
+  // بيانات السور + التفسير + فهرس البحث: الأولوية للشبكة مع رجوع للتخزين
+  if (isData) {
     e.respondWith(
       fetch(e.request)
         .then(res => {
@@ -54,6 +60,23 @@ self.addEventListener('fetch', (e) => {
         })
         .catch(() => caches.match(e.request))
     );
+    return;
+  }
+
+  // صوت القارئ: كاش دائم مستقل (يُحفظ بعد أول تشغيل ولا يُحذف مع تحديثات البرنامج)
+  if (isAudio) {
+    // خلفيًا: حفظ نسخة كاملة نظيفة (طلب الصفحة قد يكون Range أو بلا CORS)
+    const range = e.request.headers.get('Range') || '';
+    if (!range || range.indexOf('bytes=0-') === 0) {
+      e.waitUntil(
+        caches.match(e.request.url).then(hit => hit || fetch(e.request.url).then(r => {
+          if (r.status !== 200) return;
+          return caches.open('quran-audio-v1').then(c => c.put(e.request.url, r));
+        }).catch(() => {}))
+      );
+    }
+    // التشغيل: من الكاش إن وُجد، وإلا من الشبكة
+    e.respondWith(caches.match(e.request).then(hit => hit || fetch(e.request)));
     return;
   }
 
