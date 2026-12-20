@@ -47,6 +47,42 @@ function arNum(n) {
   return String(n).replace(/\d/g, x => d[x]);
 }
 
+/* ================================================================
+   شريط الخطأ الثابت — يبقى ظاهرًا مع إعادة محاولة تلقائية كل ٥ ثوانٍ
+   حتى تعود الشبكة (حل مشكلة الصباح بعد تشغيل الجهاز)
+   ================================================================ */
+let netRetryTimer = null;
+let netRetryFn = null;
+
+function showNetError(msg, retryFn) {
+  netRetryFn = retryFn || null;
+  let el = $('netErrBanner');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'netErrBanner';
+    el.className = 'net-banner';
+    document.body.appendChild(el);
+  }
+  el.hidden = false;
+  el.innerHTML = `<span class="net-banner-text">📡 ${msg}</span>` +
+                 `<button class="net-banner-btn" id="netRetryBtn">إعادة المحاولة الآن</button>`;
+  $('netRetryBtn').onclick = () => { clearNetError(); if (netRetryFn) netRetryFn(); };
+  // إعادة محاولة تلقائية كل ٥ ثوانٍ حتى يعود الاتصال
+  clearInterval(netRetryTimer);
+  netRetryTimer = setInterval(() => {
+    const fn = netRetryFn;
+    clearNetError();
+    if (fn) fn();
+  }, 5000);
+}
+
+function clearNetError() {
+  clearInterval(netRetryTimer);
+  netRetryTimer = null;
+  const el = $('netErrBanner');
+  if (el) el.hidden = true;
+}
+
 /* علامات الوقف والابتداء — المعنى المختصر للنقر والشرح الكامل في مفتاح الألوان */
 const WAQF = {
   'ۖ': { name: 'صلى',  color: '#1E8A6C', toast: 'صلى — الأفضل الوصل',   desc: 'وقف جائز — والأفضل أن تواصل القراءة (الوصل أولى)' },
@@ -66,10 +102,37 @@ function saveProgress(surahN, ayahN) {
    الصفحة الرئيسية — قائمة السور
    ================================================================ */
 async function initHome() {
-  const res = await fetch('data/meta.json');
-  state.meta = (await res.json()).surahs;
+  // بيانات القائمة: مع محاولة تلقائية عند فشل الشبكة صباح التشغيل
+  try {
+    const res = await fetch('data/meta.json');
+    state.meta = (await res.json()).surahs;
+  } catch (e) {
+    showNetError('تعذر تحميل قائمة السور — سيتم إعادة المحاولة تلقائيًا', () => initHome());
+    return;
+  }
+  clearNetError();
   renderSurahList('');
   updateContinueCard();
+  prefetchLastSurah();
+  askOfflineOnce();
+}
+
+/* تدفّق مسبق خلفي لآخر سورة مفتوحة — لتكون جاهزة فور النقر */
+function prefetchLastSurah() {
+  try {
+    const raw = localStorage.getItem('lastPos');
+    if (!raw) return;
+    const p = JSON.parse(raw);
+    const url = `data/surah/${p.s}.json`;
+    caches.match(url).then(hit => { if (!hit) fetch(url).catch(() => {}); }).catch(() => {});
+  } catch (e) {}
+}
+
+/* دعوة واحدة فقط لحفظ المصحف كاملًا دون إنترنت */
+function askOfflineOnce() {
+  if (localStorage.getItem('offlineAsked')) return;
+  localStorage.setItem('offlineAsked', '1');
+  setTimeout(() => toast('💡 اضغط «⬇️ أوفلاين» مرة واحدة لحفظ المصحف + التفسير دون إنترنت'), 2500);
 }
 
 function renderSurahList(filter) {
@@ -110,6 +173,7 @@ function updateContinueCard() {
    صفحة القراءة
    ================================================================ */
 async function openSurah(n, focusAyah = 1) {
+  clearNetError(); // أي محاولة جديدة تُوقف إعادة المحاولة التلقائية القديمة
   stopPlayback();
   if (state.checking) stopCheck();
 
@@ -126,12 +190,16 @@ async function openSurah(n, focusAyah = 1) {
       await new Promise(r => setTimeout(r, 900));
       state.surah = await Tajweed.loadSurah(n);
     } catch (e2) {
-      toast(navigator.onLine === false
-        ? 'لا يوجد اتصال بالإنترنت — اتصل ثم أعد المحاولة'
-        : 'تعذر الوصول إلى الموقع — تحقق من الإنترنت وحاول بعد قليل', true);
+      const msg = navigator.onLine === false
+        ? 'لا يوجد اتصال بالإنترنت — سيتم إعادة المحاولة تلقائيًا'
+        : 'تعذر الوصول إلى البيانات — سيتم إعادة المحاولة تلقائيًا';
+      toast(msg, true);
+      // شريط ثابت + إعادة محاولة كل ٥ ثوانٍ حتى تعود الشبكة
+      showNetError(msg, () => openSurah(n, focusAyah));
       return;
     }
   }
+  clearNetError();
 
   $('bismillah').hidden = (n === 1 || n === 9);
   renderAyahs();
@@ -227,6 +295,7 @@ function renderAyahs() {
 }
 
 function goHome() {
+  clearNetError();
   if (state.checking) stopCheck();
   stopPlayback();
   $('viewReader').hidden = true;
@@ -892,8 +961,21 @@ function wireEvents() {
     else { hidePlayerBar(); document.querySelectorAll('.ayah-card').forEach(c => c.classList.remove('playing')); }
   };
   refAudio.onerror = () => {
-    if (state.playingAyah) toast('تعذر تحميل صوت الآية — تحقق من الإنترنت', true);
+    if (!state.playingAyah) return;
+    const failedAyah = state.playingAyah;
+    toast('تعذر تحميل صوت الآية — إعادة المحاولة…', true);
+    // شريط ثابت + إعادة محاولة تلقائية لتشغيل الآية حتى تعود الشبكة
+    showNetError('تعذر تحميل الصوت — سيتم إعادة المحاولة تلقائيًا', () => {
+      if (!state.surah) return;
+      const audio = $('refAudio');
+      audio.src = ayahURL(state.surah.n, failedAyah);
+      state.playingAyah = failedAyah;
+      highlightPlaying(failedAyah);
+      showPlayerBar();
+      audio.play().catch(() => {}); // عند الفشل يعيد onerror الشريط من جديد
+    });
   };
+  refAudio.onplaying = () => clearNetError(); // نجاح التشغيل يُوقف إعادة المحاولة
 
   $('myAudio').onended = hidePlayerBar;
 

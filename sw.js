@@ -1,5 +1,5 @@
 /* sw.js — Service Worker: تخزين التطبيق للعمل دون إنترنت */
-const CACHE = 'muharri-v9';
+const CACHE = 'muharri-v10';
 
 const SHELL = [
   './',
@@ -46,20 +46,29 @@ self.addEventListener('fetch', (e) => {
   const isData = url.pathname.includes('/data/surah/') || url.pathname.includes('/data/tafsir/') ||
                  url.pathname.includes('/data/search.json');
 
-  // بيانات السور + التفسير + فهرس البحث: الأولوية للشبكة مع رجوع للتخزين
+  // بيانات السور + التفسير + فهرس البحث: الكاش أولًا (يعمل فورًا بدون إنترنت)
+  // مع تحديث خلفي من الشبكة — يُخزَّن في الكاش الدائم فلا يُحذف مع تحديثات البرنامج
   if (isData) {
-    e.respondWith(
-      fetch(e.request)
-        .then(res => {
-          // لا تُخزَّن إلا الاستجابات الناجحة (لا صفحات الخطأ404/500)
+    e.respondWith((async () => {
+      const hit = await caches.match(e.request).catch(() => null);
+      if (hit) {
+        // تحديث خلفي: يُجريه المتصفح في الخلفية دون تأخير العرض
+        e.waitUntil(fetch(e.request).then(res => {
           if (res.ok) {
             const copy = res.clone();
-            caches.open(CACHE).then(c => c.put(e.request, copy)).catch(() => {});
+            return caches.open('quran-data-v1').then(c => c.put(e.request, copy));
           }
-          return res;
-        })
-        .catch(() => caches.match(e.request))
-    );
+        }).catch(() => {}));
+        return hit;
+      }
+      const res = await fetch(e.request);
+      // لا تُخزَّن إلا الاستجابات الناجحة (لا صفحات الخطأ404/500)
+      if (res.ok) {
+        const copy = res.clone();
+        caches.open('quran-data-v1').then(c => c.put(e.request, copy)).catch(() => {});
+      }
+      return res;
+    })().catch(() => caches.match(e.request)));
     return;
   }
 
