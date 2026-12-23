@@ -591,6 +591,7 @@ input, select { font-family: inherit; }
 }
 .net-banner[hidden] { display: none; }
 .net-banner-text { line-height: 1.5; }
+.net-banner-actions { display: flex; gap: 8px; flex-shrink: 0; }
 .net-banner-btn {
   flex-shrink: 0;
   background: #fff;
@@ -604,6 +605,35 @@ input, select { font-family: inherit; }
   cursor: pointer;
 }
 .net-banner-btn:hover { background: #ffe9e9; }
+.net-diag-btn { background: rgba(255, 255, 255, .2); color: #fff; border: 1px solid rgba(255, 255, 255, .65); }
+.net-diag-btn:hover { background: rgba(255, 255, 255, .34); }
+
+/* ================= لوحة التشخيص والإصلاح ================= */
+.diag-panel {
+  position: fixed;
+  bottom: 78px; left: 50%;
+  transform: translateX(-50%);
+  z-index: 96;
+  width: min(470px, 92vw);
+  max-height: 70vh;
+  overflow: auto;
+  background: #fff;
+  color: #14301f;
+  border-radius: 16px;
+  box-shadow: 0 14px 44px rgba(0, 0, 0, .38);
+  padding: 16px 18px;
+  font-size: 14px;
+  animation: toastIn .25s;
+}
+.diag-panel[hidden] { display: none; }
+.diag-title { font-weight: 800; font-size: 16px; margin-bottom: 10px; }
+.diag-row { padding: 7px 0; border-bottom: 1px dashed #e4e1d7; line-height: 1.7; word-break: break-word; }
+.diag-row:last-child { border-bottom: none; }
+.diag-actions { display: flex; gap: 8px; margin-top: 12px; }
+.diag-actions .net-banner-btn { background: var(--green-900); color: #fff; }
+.diag-actions .net-banner-btn:hover { background: #0f4a33; }
+.diag-actions .diag-close { background: #ececec; color: #333; }
+.diag-actions .diag-close:hover { background: #e0e0e0; }
 
 /* ================= وضع الاستماع ================= */
 .listening-banner {

@@ -67,8 +67,12 @@ function showNetError(msg, retryFn) {
   }
   el.hidden = false;
   el.innerHTML = `<span class="net-banner-text">📡 ${msg} — المحاولة ${arNum(netAttempts)}</span>` +
-                 `<button class="net-banner-btn" id="netRetryBtn">إعادة المحاولة الآن</button>`;
+                 `<span class="net-banner-actions">` +
+                 `<button class="net-banner-btn" id="netRetryBtn">إعادة المحاولة الآن</button>` +
+                 `<button class="net-banner-btn net-diag-btn" id="netDiagBtn">🔧 تشخيص</button>` +
+                 `</span>`;
   $('netRetryBtn').onclick = () => { clearNetError(); if (netRetryFn) netRetryFn(); };
+  $('netDiagBtn').onclick = () => showDiagPanel();
   // إعادة محاولة تلقائية كل ٥ ثوانٍ حتى يعود الاتصال
   clearInterval(netRetryTimer);
   netRetryTimer = setInterval(() => {
@@ -93,6 +97,84 @@ function retryNow() {
   const fn = netRetryFn;
   clearNetError();
   fn();
+}
+
+/* ================================================================
+   لوحة التشخيص والإصلاح الذاتي — تعرض حالة كل شيء وتعيد الضبط
+   ================================================================ */
+async function showDiagPanel() {
+  let p = $('netDiagPanel');
+  if (!p) {
+    p = document.createElement('div');
+    p.id = 'netDiagPanel';
+    p.className = 'diag-panel';
+    p.hidden = true;
+    document.body.appendChild(p);
+  }
+  p.hidden = false;
+  p.innerHTML =
+    `<div class="diag-title">🔧 تشخيص الاتصال</div>` +
+    `<div class="diag-body">جاري الفحص…</div>` +
+    `<div class="diag-actions">` +
+      `<button class="net-banner-btn" id="diagRepairBtn">🧹 إعادة ضبط كاملة وتحميل</button>` +
+      `<button class="net-banner-btn diag-close" id="diagCloseBtn">إغلاق</button>` +
+    `</div>`;
+  $('diagCloseBtn').onclick = () => { p.hidden = true; };
+  $('diagRepairBtn').onclick = repairAndReload;
+
+  const rows = [];
+  rows.push(['الاتصال حسب النظام', navigator.onLine ? '✅ متصل' : '❌ منقطع']);
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    rows.push(['خدمة التخزين (SW)',
+      reg && reg.active ? '✅ ' + reg.active.scriptURL.split('/').pop() + ' — ' + reg.active.state
+                        : '❌ غير مفعّلة']);
+  } catch (e) { rows.push(['خدمة التخزين (SW)', '❌ خطأ']); }
+  try {
+    const keys = await caches.keys();
+    const dataN = keys.includes('quran-data-v1') ? (await (await caches.open('quran-data-v1')).keys()).length : 0;
+    const audioN = keys.includes('quran-audio-v1') ? (await (await caches.open('quran-audio-v1')).keys()).length : 0;
+    rows.push(['كاش البيانات', arNum(dataN) + ' ملف (الهدف ٢٢٩)']);
+    rows.push(['كاش الصوت', arNum(audioN) + ' ملف']);
+    rows.push(['الكاشات الموجودة', keys.join('، ') || 'لا شيء']);
+    rows.push(['اكتمل التنزيل', localStorage.getItem('autoCached') === '1' ? '✅ نعم' : '❌ لا (يُستأنف تلقائيًا)']);
+  } catch (e) {}
+  // فحص حي للشبكة بإلغاء الكاش (؟diag يمنع المطابقة مع الكاش)
+  try {
+    const t0 = performance.now();
+    const res = await fetch(`data/meta.json?diag=${Date.now()}`, { cache: 'no-store' });
+    rows.push(['اختبار موقع التطبيق',
+      res.ok ? `✅ ناجح (${Math.round(performance.now() - t0)}ms)` : `⚠️ استجابة ${res.status}`]);
+  } catch (e) {
+    rows.push(['اختبار موقع التطبيق', '❌ فشل الوصول لموقع التطبيق']);
+  }
+  try {
+    // فحص حقيقي للشبكة: رابط ملف حقيقي بمعامل يمنع الكاش (يأتي مع CORS)
+    const t1 = performance.now();
+    const res2 = await fetch(`https://everyayah.com/data/mahmoud_ali_al_banna_32kbps/002001.mp3?diag=${Date.now()}`);
+    rows.push(['اختبار موقع الصوت',
+      res2.ok ? `✅ متصل (${Math.round(performance.now() - t1)}ms)` : `⚠️ استجابة ${res2.status}`]);
+  } catch (e) {
+    rows.push(['اختبار موقع الصوت', '❌ غير متصل']);
+  }
+  p.querySelector('.diag-body').innerHTML =
+    rows.map(r => `<div class="diag-row"><b>${r[0]}:</b> ${r[1]}</div>`).join('');
+}
+
+/* إعادة ضبط كاملة: إلغاء خدمات التخزين + مسح كل الكاشات + تحميل نظيف
+   (تحتفظ بإعداداتك وموضع القراءة) */
+async function repairAndReload() {
+  const btn = $('diagRepairBtn');
+  if (btn) { btn.disabled = true; btn.textContent = 'جاري الإصلاح…'; }
+  try {
+    const regs = await navigator.serviceWorker.getRegistrations();
+    await Promise.all(regs.map(r => r.unregister()));
+    const keys = await caches.keys();
+    await Promise.all(keys.map(k => caches.delete(k)));
+    localStorage.removeItem('autoCached');
+    localStorage.removeItem('offlineAsked');
+  } catch (e) {}
+  location.reload();
 }
 
 /* علامات الوقف والابتداء — المعنى المختصر للنقر والشرح الكامل في مفتاح الألوان */
@@ -155,10 +237,16 @@ function askOfflineOnce() {
 let autoCaching = false;
 
 async function autoCacheAll() {
-  if (localStorage.getItem('autoCached') === '1') return;  // اكتمل من قبل
   if (autoCaching) return;                                  // قيد التنفيذ
   if (navigator.connection && navigator.connection.saveData) return; // وضع توفير البيانات
   if (!navigator.onLine) return;                            // يستأنف عند حدث online
+  if (localStorage.getItem('autoCached') === '1') {
+    // تحقق أن الكاش موجود فعلًا (قد يُمسح من المتصفح رغم بقاء العلامة)
+    try {
+      const c = await caches.open('quran-data-v1');
+      if ((await c.keys()).length >= 229) return;
+    } catch (e) { return; }
+  }
   autoCaching = true;
   try {
     const cache = await caches.open('quran-data-v1');

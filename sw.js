@@ -1,5 +1,5 @@
 /* sw.js — Service Worker: تخزين التطبيق للعمل دون إنترنت */
-const CACHE = 'muharri-v12';
+const CACHE = 'muharri-v13';
 
 /* فشل سريع للطلبات المعلقة: الشبكة صباح التشغيل قد "تتعلق" دقائق بلا استجابة،
    وهكذا تُحوَّل إلى فشل خلال ثوانٍ لتعمل إعادة المحاولة فعليًا */
@@ -30,8 +30,11 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (e) => {
+  // متقبل: فشل أي ملف واحد لا يمنع تحديث الخدمة (كانت تجعل المستخدم عالقًا على نسخة قديمة)
   e.waitUntil(
-    caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())
+    caches.open(CACHE).then(c => Promise.allSettled(SHELL.map(f =>
+      fetch(f, { cache: 'reload' }).then(r => { if (r.ok) return c.put(f, r); })
+    ))).then(() => self.skipWaiting())
   );
 });
 
