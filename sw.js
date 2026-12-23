@@ -1,5 +1,13 @@
 /* sw.js — Service Worker: تخزين التطبيق للعمل دون إنترنت */
-const CACHE = 'muharri-v10';
+const CACHE = 'muharri-v11';
+
+/* فشل سريع للطلبات المعلقة: الشبكة صباح التشغيل قد "تتعلق" دقائق بلا استجابة،
+   وهكذا تُحوَّل إلى فشل خلال ثوانٍ لتعمل إعادة المحاولة فعليًا */
+function fetchTimeout(req, ms) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), ms);
+  return fetch(req, { signal: ctl.signal }).finally(() => clearTimeout(t));
+}
 
 const SHELL = [
   './',
@@ -53,7 +61,7 @@ self.addEventListener('fetch', (e) => {
       const hit = await caches.match(e.request).catch(() => null);
       if (hit) {
         // تحديث خلفي: يُجريه المتصفح في الخلفية دون تأخير العرض
-        e.waitUntil(fetch(e.request).then(res => {
+        e.waitUntil(fetchTimeout(e.request, 8000).then(res => {
           if (res.ok) {
             const copy = res.clone();
             return caches.open('quran-data-v1').then(c => c.put(e.request, copy));
@@ -61,7 +69,7 @@ self.addEventListener('fetch', (e) => {
         }).catch(() => {}));
         return hit;
       }
-      const res = await fetch(e.request);
+      const res = await fetchTimeout(e.request, 8000);
       // لا تُخزَّن إلا الاستجابات الناجحة (لا صفحات الخطأ404/500)
       if (res.ok) {
         const copy = res.clone();
@@ -78,14 +86,18 @@ self.addEventListener('fetch', (e) => {
     const range = e.request.headers.get('Range') || '';
     if (!range || range.indexOf('bytes=0-') === 0) {
       e.waitUntil(
-        caches.match(e.request.url).then(hit => hit || fetch(e.request.url).then(r => {
+        caches.match(e.request.url).then(hit => hit || fetchTimeout(e.request.url, 30000).then(r => {
           if (r.status !== 200) return;
           return caches.open('quran-audio-v1').then(c => c.put(e.request.url, r));
         }).catch(() => {}))
       );
     }
-    // التشغيل: من الكاش إن وُجد، وإلا من الشبكة
-    e.respondWith(caches.match(e.request).then(hit => hit || fetch(e.request)));
+    // التشغيل: من الكاش إن وُجد، وإلا من الشبكة (مع فشل سريع بدل التعليق الطويل)
+    e.respondWith(
+      caches.match(e.request)
+        .then(hit => hit || fetchTimeout(e.request, 10000))
+        .catch(() => caches.match(e.request))
+    );
     return;
   }
 

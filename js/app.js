@@ -53,9 +53,11 @@ function arNum(n) {
    ================================================================ */
 let netRetryTimer = null;
 let netRetryFn = null;
+let netAttempts = 0;
 
 function showNetError(msg, retryFn) {
   netRetryFn = retryFn || null;
+  netAttempts++;
   let el = $('netErrBanner');
   if (!el) {
     el = document.createElement('div');
@@ -64,7 +66,7 @@ function showNetError(msg, retryFn) {
     document.body.appendChild(el);
   }
   el.hidden = false;
-  el.innerHTML = `<span class="net-banner-text">📡 ${msg}</span>` +
+  el.innerHTML = `<span class="net-banner-text">📡 ${msg} — المحاولة ${arNum(netAttempts)}</span>` +
                  `<button class="net-banner-btn" id="netRetryBtn">إعادة المحاولة الآن</button>`;
   $('netRetryBtn').onclick = () => { clearNetError(); if (netRetryFn) netRetryFn(); };
   // إعادة محاولة تلقائية كل ٥ ثوانٍ حتى يعود الاتصال
@@ -76,11 +78,21 @@ function showNetError(msg, retryFn) {
   }, 5000);
 }
 
-function clearNetError() {
+function clearNetError(resetCount = false) {
   clearInterval(netRetryTimer);
   netRetryTimer = null;
+  if (resetCount) netAttempts = 0;
   const el = $('netErrBanner');
   if (el) el.hidden = true;
+}
+
+/* إعادة محاولة فورية — تُستدعى لحظة عودة النت أو رجوع المستخدم للنافذة */
+function retryNow() {
+  const el = $('netErrBanner');
+  if (!el || el.hidden || !netRetryFn) return;
+  const fn = netRetryFn;
+  clearNetError();
+  fn();
 }
 
 /* علامات الوقف والابتداء — المعنى المختصر للنقر والشرح الكامل في مفتاح الألوان */
@@ -110,11 +122,12 @@ async function initHome() {
     showNetError('تعذر تحميل قائمة السور — سيتم إعادة المحاولة تلقائيًا', () => initHome());
     return;
   }
-  clearNetError();
+  clearNetError(true);
   renderSurahList('');
   updateContinueCard();
   prefetchLastSurah();
   askOfflineOnce();
+  autoCacheAll(); // تنزيل تلقائي صامت لكل البيانات في الخلفية
 }
 
 /* تدفّق مسبق خلفي لآخر سورة مفتوحة — لتكون جاهزة فور النقر */
@@ -133,6 +146,68 @@ function askOfflineOnce() {
   if (localStorage.getItem('offlineAsked')) return;
   localStorage.setItem('offlineAsked', '1');
   setTimeout(() => toast('💡 اضغط «⬇️ أوفلاين» مرة واحدة لحفظ المصحف + التفسير دون إنترنت'), 2500);
+}
+
+/* ================================================================
+   التخزين التلقائي الكامل في الخلفية — يمنع أي فشل بيانات مستقبلًا
+   يُشغَّل صامتًا بعد أول تحميل ناجح، ويستأنف تلقائيًا عند عودة النت
+   ================================================================ */
+let autoCaching = false;
+
+async function autoCacheAll() {
+  if (localStorage.getItem('autoCached') === '1') return;  // اكتمل من قبل
+  if (autoCaching) return;                                  // قيد التنفيذ
+  if (navigator.connection && navigator.connection.saveData) return; // وضع توفير البيانات
+  if (!navigator.onLine) return;                            // يستأنف عند حدث online
+  autoCaching = true;
+  try {
+    const cache = await caches.open('quran-data-v1');
+    const grab = async (url) => {
+      if (await cache.match(url)) return;
+      const res = await fetch(url);
+      if (res.ok) await cache.put(url, res);
+    };
+    for (let n = 1; n <= 114; n++) {
+      if (!navigator.onLine) return;                        // انقطع — يُستأنف لاحقًا
+      await grab(`data/surah/${n}.json`);
+    }
+    await grab('data/search.json');
+    for (let n = 1; n <= 114; n++) {
+      if (!navigator.onLine) return;
+      await grab(`data/tafsir/${n}.json`);
+    }
+    localStorage.setItem('autoCached', '1');
+    toast('✅ حُفظ المصحف + التفسير + البحث تلقائيًا — يعمل دون إنترنت الآن');
+  } catch (e) {
+    // فشل مؤقت — يُستأنف تلقائيًا في التحميل القادم أو مع حدث online
+  } finally {
+    autoCaching = false;
+  }
+}
+
+/* ================================================================
+   تدفّق مسبق لصوت السورة المفتوحة — بعد أول مرة تُحفظ كل آياتها
+   فيشغل صوتها لاحقًا بدون إنترنت إطلاقًا
+   ================================================================ */
+let audioPrefetchToken = 0;
+
+function prefetchSurahAudio(n) {
+  if (navigator.connection && navigator.connection.saveData) return;
+  const token = ++audioPrefetchToken;
+  (async () => {
+    try {
+      const cache = await caches.open('quran-audio-v1');
+      const ayahs = (state.surah && state.surah.n === n) ? state.surah.ayahs.map(a => a.n) : [];
+      for (const a of ayahs) {
+        if (token !== audioPrefetchToken) return;           // فُتحت سورة أخرى — أُلغي
+        if (!navigator.onLine) return;                      // يستأنف عند عودة النت
+        const url = ayahURL(n, a);
+        if (await cache.match(url)) continue;
+        const res = await fetch(url);
+        if (res.ok) await cache.put(url, res);
+      }
+    } catch (e) { /* توقف صامت — يستأنف لاحقًا */ }
+  })();
 }
 
 function renderSurahList(filter) {
@@ -199,10 +274,11 @@ async function openSurah(n, focusAyah = 1) {
       return;
     }
   }
-  clearNetError();
+  clearNetError(true);
 
   $('bismillah').hidden = (n === 1 || n === 9);
   renderAyahs();
+  prefetchSurahAudio(n); // خلفيًا: حفظ صوت كل آيات السورة لتشغيلها لاحقًا دون إنترنت
 
   $('viewHome').hidden = true;
   $('viewReader').hidden = false;
@@ -295,7 +371,7 @@ function renderAyahs() {
 }
 
 function goHome() {
-  clearNetError();
+  clearNetError(true);
   if (state.checking) stopCheck();
   stopPlayback();
   $('viewReader').hidden = true;
@@ -878,6 +954,7 @@ async function downloadAll() {
     }
     toast('تم تحميل المصحف + التفسير والبحث للاستخدام دون إنترنت ✓');
     btn.textContent = '✅ مكتمل';
+    localStorage.setItem('autoCached', '1'); // اكتمل — لا حاجة للتنزيل التلقائي
   } catch (e) {
     toast('فشل التحميل — تحقق من الإنترنت', true);
     btn.textContent = '⬇️ أوفلاين';
@@ -890,6 +967,24 @@ async function downloadAll() {
    الأحداث العامة
    ================================================================ */
 function wireEvents() {
+  /* عودة النت = إعادة محاولة فورية (بدل انتظار الدورة) + استئناف التخزين التلقائي */
+  window.addEventListener('online', () => {
+    retryNow();
+    autoCacheAll();
+    if (state.surah) prefetchSurahAudio(state.surah.n);
+  });
+  window.addEventListener('offline', () => {
+    const el = $('netErrBanner');
+    if (el && !el.hidden) {
+      const txt = el.querySelector('.net-banner-text');
+      if (txt) txt.textContent = '📡 انقطع الاتصال — بانتظار عودة الشبكة';
+    }
+  });
+  /* رجوع المستخدم للنافذة = إعادة محاولة فورية (غطّاء تعليق الصباح) */
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') retryNow();
+  });
+
   $('brandHome').onclick = goHome;
   $('btnBack').onclick = goHome;
   $('surahSearch').oninput = e => renderSurahList(e.target.value);
@@ -975,7 +1070,7 @@ function wireEvents() {
       audio.play().catch(() => {}); // عند الفشل يعيد onerror الشريط من جديد
     });
   };
-  refAudio.onplaying = () => clearNetError(); // نجاح التشغيل يُوقف إعادة المحاولة
+  refAudio.onplaying = () => clearNetError(true); // نجاح التشغيل يُوقف إعادة المحاولة
 
   $('myAudio').onended = hidePlayerBar;
 
