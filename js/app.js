@@ -165,7 +165,9 @@ async function autoCacheAll() {
     const grab = async (url) => {
       if (await cache.match(url)) return;
       const res = await fetch(url);
-      if (res.ok) await cache.put(url, res);
+      // أي فشل مؤقت (مثل503) يمنع اعتماد الاكتمال — يُستأنف لاحقًا بدل ترك فجوة
+      if (!res.ok) throw new Error('فشل التحميل: ' + res.status);
+      await cache.put(url, res);
     };
     for (let n = 1; n <= 114; n++) {
       if (!navigator.onLine) return;                        // انقطع — يُستأنف لاحقًا
